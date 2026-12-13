@@ -1,0 +1,19 @@
+{
+  "title": "Neon Labyrinth",
+  "summary": "A complete maze game: neon procedurally generated mazes, a pulsing marked exit portal, a minimap that fills as you explore, timer, move counter, explored percentage, hint path, click-to-walk mouse control, and escalating levels.",
+  "game": "game/index.html",
+  "screenshots": [
+    "screenshots/1-cover.png",
+    "screenshots/2-exploring.png",
+    "screenshots/3-big-maze.png",
+    "screenshots/4-near-exit.png"
+  ],
+  "controls": "Arrow keys / WASD to move, mouse click to walk, H for a hint path, R to restart the level.",
+  "features": [
+    "Procedural maze generation, larger every level",
+    "Marked exit portal with a flag",
+    "Minimap that fills as you explore",
+    "Live timer, move counter and explored percentage",
+    "Hint path that costs moves"
+  ]
+}
