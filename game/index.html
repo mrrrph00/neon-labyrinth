@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Neon Labyrinth — Maze Runner</title>
+<style>
+*{box-sizing:border-box;margin:0;font-family:'Segoe UI',system-ui,sans-serif}
+body{background:radial-gradient(1200px 700px at 70% -10%,#2b1055,#0b0620 60%);color:#e8e6ff;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:18px}
+h1{font-size:34px;letter-spacing:3px;background:linear-gradient(90deg,#00f5d4,#00bbf9,#f15bb5);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none}
+.sub{color:#a49fd6;margin:4px 0 14px;font-size:14px}
+#hud{display:flex;gap:12px;margin-bottom:12px;flex-wrap:wrap;justify-content:center}
+.pill{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);border-radius:999px;padding:7px 16px;font-weight:700;font-size:15px}
+.pill b{color:#00f5d4}
+#wrap{display:flex;gap:16px;align-items:flex-start}
+canvas{border-radius:14px;box-shadow:0 0 40px rgba(0,187,249,.35),0 18px 50px rgba(0,0,0,.6)}
+#side{width:210px}
+#side h3{font-size:13px;letter-spacing:2px;color:#a49fd6;margin-bottom:6px}
+button{background:linear-gradient(90deg,#00bbf9,#f15bb5);border:0;color:#fff;font-weight:800;padding:10px 14px;border-radius:10px;cursor:pointer;width:100%;margin-top:10px;font-size:15px}
+button.alt{background:rgba(255,255,255,.1)}
+#msg{min-height:44px;margin-top:10px;color:#fee440;font-weight:700;text-align:center}
+.keys{color:#a49fd6;font-size:13px;line-height:1.7;margin-top:8px}
+</style></head><body>
+<h1>NEON LABYRINTH</h1>
+<div class="sub">Find the glowing exit. Every step paints your map. Beat the clock, waste no moves.</div>
+<div id="hud">
+ <div class="pill">Level <b id="lvl">1</b></div>
+ <div class="pill">⏱ Time <b id="time">0.0s</b></div>
+ <div class="pill">👣 Moves <b id="moves">0</b></div>
+ <div class="pill">⭐ Best <b id="best">—</b></div>
+ <div class="pill">🗺 Explored <b id="expl">0%</b></div>
+</div>
+<div id="wrap">
+ <canvas id="game" width="640" height="640"></canvas>
+ <div id="side">
+  <h3>MAP — FILLS AS YOU GO</h3>
+  <canvas id="map" width="210" height="210"></canvas>
+  <button id="newBtn">↻ New maze</button>
+  <button id="hintBtn" class="alt">💡 Hint path (costs 10 moves)</button>
+  <div id="msg"></div>
+  <div class="keys">⌨ Arrow keys / WASD to move<br>🖱 Click a tile to walk there<br>🏁 Reach the pink exit portal<br>Each level: bigger maze, faster clock</div>
+ </div>
+</div>
+<script>
+const cv=document.getElementById('game'),ctx=cv.getContext('2d');
+const mp=document.getElementById('map'),mctx=mp.getContext('2d');
+const q=new URLSearchParams(location.search);
+let level=parseInt(q.get('level')||'1'),seed=parseInt(q.get('seed')||'7');
+let W,H,cells,px,py,ex,ey,moves,startT,timer,seen,hint=[],done=false,trail=[];
+function rng(s){return()=>{s=(s*1103515245+12345)&0x7fffffff;return s/0x7fffffff}}
+function gen(){
+ const r=rng(seed*999+level*131);
+ W=15+level*4;H=15+level*4;if(W%2==0)W++;if(H%2==0)H++;
+ cells=Array.from({length:H},()=>Array(W).fill(1));
+ const stack=[[1,1]];cells[1][1]=0;
+ while(stack.length){const[x,y]=stack[stack.length-1];
+  const nb=[[x+2,y],[x-2,y],[x,y+2],[x,y-2]].filter(([a,b])=>a>0&&b>0&&a<W-1&&b<H-1&&cells[b][a]==1);
+  if(!nb.length){stack.pop();continue}
+  const[a,b]=nb[Math.floor(r()*nb.length)];
+  cells[(y+b)/2][(x+a)/2]=0;cells[b][a]=0;stack.push([a,b]);}
+ // knock extra loops for fun routes
+ for(let i=0;i<W*H/18;i++){const x=1+Math.floor(r()*(W-2)),y=1+Math.floor(r()*(H-2));cells[y][x]=0}
+ px=1;py=1;ex=W-2;ey=H-2;cells[ey][ex]=0;
+ moves=0;done=false;hint=[];trail=[[px,py]];
+ seen=new Set();mark();
+ startT=performance.now();clearInterval(timer);
+ timer=setInterval(tick,100);tick();draw();
+ document.getElementById('lvl').textContent=level;
+ document.getElementById('msg').textContent='';
+ const best=localStorage.getItem('neon-best-'+level);
+ document.getElementById('best').textContent=best?best+'s':'—';
+}
+function mark(){for(let y=py-2;y<=py+2;y++)for(let x=px-2;x<=px+2;x++)
+ if(x>=0&&y>=0&&x<W&&y<H)seen.add(x+','+y)}
+function tick(){if(!done)document.getElementById('time').textContent=((performance.now()-startT)/1000).toFixed(1)+'s';
+ document.getElementById('moves').textContent=moves;
+ let open=0;cells.forEach(row=>row.forEach(c=>{if(!c)open++}));
+ document.getElementById('expl').textContent=Math.round(seen.size/(W*H)*100)+'%';}
+function pathTo(tx,ty){
+ const key=(x,y)=>x+','+y,prev={},qq=[[px,py]];prev[key(px,py)]=null;
+ while(qq.length){const[x,y]=qq.shift();if(x==tx&&y==ty)break;
+  for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const a=x+dx,b=y+dy;
+   if(a>=0&&b>=0&&a<W&&b<H&&!cells[b][a]&&!(key(a,b)in prev)){prev[key(a,b)]=[x,y];qq.push([a,b])}}}
+ if(!(key(tx,ty)in prev))return[];
+ const p=[];let cur=[tx,ty];while(cur){p.unshift(cur);cur=prev[key(cur[0],cur[1])]}return p.slice(1);
+}
+function step(dx,dy){
+ if(done)return;const a=px+dx,b=py+dy;
+ if(a<0||b<0||a>=W||b>=H||cells[b][a])return;
+ px=a;py=b;moves++;trail.push([px,py]);mark();tick();draw();
+ if(px==ex&&py==ey){done=true;const t=((performance.now()-startT)/1000).toFixed(1);
+  const best=localStorage.getItem('neon-best-'+level);
+  if(!best||+t<+best)localStorage.setItem('neon-best-'+level,t);
+  document.getElementById('msg').textContent=`🏆 Level ${level} cleared in ${t}s · ${moves} moves! Next maze…`;
+  setTimeout(()=>{level++;seed++;gen()},2200);}
+}
+function draw(){
+ const s=cv.width/W;
+ ctx.fillStyle='#120a2e';ctx.fillRect(0,0,640,640);
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  if(cells[y][x]){const g=ctx.createLinearGradient(x*s,y*s,x*s,y*s+s);
+   g.addColorStop(0,'#3a2a7a');g.addColorStop(1,'#241657');
+   ctx.fillStyle=g;ctx.fillRect(x*s+1,y*s+1,s-2,s-2);
+   ctx.fillStyle='rgba(0,245,212,.25)';ctx.fillRect(x*s+1,y*s+1,s-2,2);}
+  else{ctx.fillStyle=seen.has(x+','+y)?'#1d1445':'#160e38';ctx.fillRect(x*s,y*s,s,s)}}
+ ctx.strokeStyle='rgba(254,228,64,.85)';ctx.lineWidth=Math.max(2,s/7);ctx.lineJoin='round';
+ if(hint.length){ctx.beginPath();ctx.moveTo((px+.5)*s,(py+.5)*s);
+  hint.forEach(([x,y])=>ctx.lineTo((x+.5)*s,(y+.5)*s));ctx.stroke()}
+ ctx.strokeStyle='rgba(0,245,212,.5)';ctx.lineWidth=Math.max(2,s/6);
+ ctx.beginPath();trail.forEach(([x,y],i)=>i?ctx.lineTo((x+.5)*s,(y+.5)*s):ctx.moveTo((x+.5)*s,(y+.5)*s));ctx.stroke();
+ // exit portal
+ const pulse=1+Math.sin(performance.now()/220)*.15;
+ ctx.save();ctx.shadowColor='#f15bb5';ctx.shadowBlur=26;ctx.fillStyle='#f15bb5';
+ ctx.beginPath();ctx.arc((ex+.5)*s,(ey+.5)*s,s*.36*pulse,0,7);ctx.fill();
+ ctx.fillStyle='#fff';ctx.font=`bold ${s*.55}px sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';
+ ctx.fillText('🏁',(ex+.5)*s,(ey+.5)*s);ctx.restore();
+ // player
+ ctx.save();ctx.shadowColor='#00f5d4';ctx.shadowBlur=24;ctx.fillStyle='#00f5d4';
+ ctx.beginPath();ctx.arc((px+.5)*s,(py+.5)*s,s*.34,0,7);ctx.fill();
+ ctx.fillStyle='#06251f';ctx.beginPath();
+ ctx.arc((px+.38)*s,(py+.44)*s,s*.055,0,7);ctx.arc((px+.62)*s,(py+.44)*s,s*.055,0,7);ctx.fill();
+ ctx.strokeStyle='#06251f';ctx.lineWidth=2;ctx.beginPath();
+ ctx.arc((px+.5)*s,(py+.52)*s,s*.16,.15*Math.PI,.85*Math.PI);ctx.stroke();ctx.restore();
+ // minimap: only explored tiles painted
+ const ms=mp.width/W;mctx.fillStyle='#0d0824';mctx.fillRect(0,0,210,210);
+ seen.forEach(k=>{const[x,y]=k.split(',').map(Number);
+  mctx.fillStyle=cells[y][x]?'#4a379e':'#00bbf9';mctx.fillRect(x*ms,y*ms,ms,ms)});
+ if(seen.has(ex+','+ey)){mctx.fillStyle='#f15bb5';mctx.fillRect(ex*ms-2,ey*ms-2,ms+4,ms+4)}
+ mctx.fillStyle='#fee440';mctx.beginPath();mctx.arc((px+.5)*ms,(py+.5)*ms,Math.max(3,ms*.5),0,7);mctx.fill();
+}
+setInterval(draw,120);
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();
+ const d={arrowup:[0,-1],w:[0,-1],arrowdown:[0,1],s:[0,1],arrowleft:[-1,0],a:[-1,0],arrowright:[1,0],d:[1,0]}[k];
+ if(d){e.preventDefault();hint=[];step(d[0],d[1])}});
+cv.addEventListener('click',e=>{const r=cv.getBoundingClientRect(),s=cv.width/W;
+ const tx=Math.floor((e.clientX-r.left)/r.width*W),ty=Math.floor((e.clientY-r.top)/r.height*H);
+ const p=pathTo(tx,ty);let i=0;const iv=setInterval(()=>{if(i>=p.length)return clearInterval(iv);
+  const[x,y]=p[i++];step(x-px,y-py)},70);});
+document.getElementById('newBtn').onclick=()=>{seed++;gen()};
+document.getElementById('hintBtn').onclick=()=>{hint=pathTo(ex,ey);moves+=10;tick();draw()};
+gen();
+if(q.get('demo')){ // screenshot/demo mode: walk partway, show hint + explored map
+ const p=pathTo(ex,ey);const n=Math.floor(p.length*parseFloat(q.get('demo')));
+ for(let i=0;i<n;i++){const[x,y]=p[i];px=x;py=y;moves++;trail.push([px,py]);mark()}
+ if(q.get('hint'))hint=pathTo(ex,ey);
+ startT=performance.now()-parseFloat(q.get('t')||'12.4')*1000;tick();draw();}
+</script></body></html>
